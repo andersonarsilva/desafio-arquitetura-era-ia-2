@@ -59,17 +59,19 @@ def ask(body: AskRequest,
         span.set_attribute("app.employee_id", x_employee_id or "")
         capture_content(span, "app.question", question)
         personal = hr.is_personal(question)
+        generation = knowledge.current_generation(tenant_id)
         span.set_attribute("app.personal", personal)
+        span.set_attribute("app.kb_generation", generation)
 
         if not personal:
-            cached = cache.get_exact(tenant_id, question)
+            cached = cache.get_exact(tenant_id, generation, question)
             if cached is not None:
                 span.set_attribute("app.origin", "exact_cache")
                 return {**cached, "origin": "exact_cache"}
 
         embedding = llm.embed([question])[0]
         if not personal:
-            semantic = cache.get_semantic(tenant_id, embedding)
+            semantic = cache.get_semantic(tenant_id, generation, embedding)
             if semantic is not None:
                 response, similarity = semantic
                 span.set_attribute("app.origin", "semantic_cache")
@@ -89,8 +91,8 @@ def ask(body: AskRequest,
 
         if not personal:
             with telemetry.tracer.start_as_current_span("cache.write"):
-                cache.put_exact(tenant_id, question, response)
-                cache.put_semantic(tenant_id, question, embedding, response)
+                cache.put_exact(tenant_id, generation, question, response)
+                cache.put_semantic(tenant_id, generation, question, embedding, response)
 
         span.set_attribute("app.origin", "model")
         capture_content(span, "app.answer", answer)
