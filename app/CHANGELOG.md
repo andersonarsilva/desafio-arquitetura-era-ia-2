@@ -1,6 +1,7 @@
 # Changelog do assistente
 
 ## 2026-12-14
+- Perguntas sobre a situação do próprio colaborador não leem nem gravam nos caches de resposta: a resposta depende de quem pergunta e do estado atual do sistema de RH (INC-02, ADR-0001).
 - Os caches exato e semântico passam a ter escopo de empresa: a chave do cache exato inclui o tenant e a busca no cache semântico filtra por ele. Uma resposta gerada para uma empresa nunca é servida a outra (INC-01, ADR-0001).
 - Traces passam pelo OpenTelemetry Collector (serviço `otel-collector`), que redige CPF e salário antes de exportar para o Jaeger. A aplicação não exporta mais direto para o Jaeger (INC-06, ADR-0005).
 - Um span por etapa do `/ask` (cache exato, embedding, cache semântico, dados do colaborador, busca, chamada ao modelo, gravação no cache); o span da chamada segue as GenAI semantic conventions (INC-06, ADR-0005).
