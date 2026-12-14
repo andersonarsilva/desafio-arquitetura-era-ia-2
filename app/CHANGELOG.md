@@ -1,5 +1,10 @@
 # Changelog do assistente
 
+## 2026-12-14
+- Traces passam pelo OpenTelemetry Collector (serviço `otel-collector`), que redige CPF e salário antes de exportar para o Jaeger. A aplicação não exporta mais direto para o Jaeger (INC-06, ADR-0005).
+- Um span por etapa do `/ask` (cache exato, embedding, cache semântico, dados do colaborador, busca, chamada ao modelo, gravação no cache); o span da chamada segue as GenAI semantic conventions (INC-06, ADR-0005).
+- Conteúdo (pergunta, mensagens enviadas ao modelo e resposta) só vai para o trace com `APP_ENV=development`; em `production`, nenhum conteúdo é capturado (INC-06, ADR-0005).
+
 ## 2026-08-12
 - O assistente passa a receber a data e a hora atuais no início das instruções do modelo. Pedido do produto: responder perguntas que dependem do dia, como prazos de solicitação de férias.
 

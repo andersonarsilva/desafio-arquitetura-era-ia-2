@@ -1,0 +1,49 @@
+# OpenTelemetry Collector: the only exporter to the tracing backend.
+# PII redaction lives here as the last barrier before Jaeger (ADR-0005):
+# it protects even from content someone captures by mistake in the app.
+# OTTL strings use double quotes, "\\" escapes a regex backslash and "$$" escapes "$" from env expansion.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+
+  transform/redact-pii:
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          - 'replace_all_patterns(attributes, "value", "\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}", "[CPF REDACTED]")'
+      - context: span
+        statements:
+          - 'replace_all_patterns(attributes, "value", "\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}", "[CPF REDACTED]")'
+          - 'replace_all_patterns(attributes, "value", "(?i)(sal[aá]rio|salary)([^0-9]{0,20}?)(R\\$\\s?)?\\d{1,3}(\\.\\d{3})*,\\d{2}", "$${1}$${2}[SALARY REDACTED]")'
+          - 'replace_pattern(name, "\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}", "[CPF REDACTED]")'
+      - context: spanevent
+        statements:
+          - 'replace_all_patterns(attributes, "value", "\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}", "[CPF REDACTED]")'
+          - 'replace_all_patterns(attributes, "value", "(?i)(sal[aá]rio|salary)([^0-9]{0,20}?)(R\\$\\s?)?\\d{1,3}(\\.\\d{3})*,\\d{2}", "$${1}$${2}[SALARY REDACTED]")'
+
+  batch:
+    timeout: 1s
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/redact-pii, batch]
+      exporters: [otlp/jaeger]
