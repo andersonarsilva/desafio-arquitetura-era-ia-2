@@ -1,4 +1,6 @@
-"""Traces da aplicação, exportados por OTLP/HTTP."""
+"""Traces da aplicação, exportados por OTLP/HTTP para o OpenTelemetry Collector."""
+
+import json
 
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -19,3 +21,10 @@ def setup() -> None:
 
 
 tracer = trace.get_tracer("assistant")
+
+
+def capture_content(span: trace.Span, key: str, value: object) -> None:
+    """Content (question, messages, answer) only reaches the trace when the environment allows it (ADR-0005)."""
+    if not config.CAPTURE_CONTENT:
+        return
+    span.set_attribute(key, value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))

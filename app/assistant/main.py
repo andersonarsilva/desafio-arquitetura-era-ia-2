@@ -4,11 +4,15 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 
-from . import cache, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, content_policy, db, hr, knowledge, llm, retrieval, telemetry
+from .telemetry import capture_content
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+SAFE_ANSWER = ("Não posso repassar essa orientação. Para esse assunto, procure o RH da sua empresa "
+               "pelos canais oficiais.")
 
 
 @asynccontextmanager
@@ -31,6 +35,14 @@ def require_tenant(tenant_id: str | None) -> str:
 def require_hr(role: str | None) -> None:
     if role != "hr":
         raise HTTPException(status_code=403, detail="apenas o RH da empresa pode gerenciar documentos")
+
+
+def guard_output(answer: str) -> list[content_policy.Violation]:
+    with telemetry.tracer.start_as_current_span("output.guard") as span:
+        violations = content_policy.answer_violations(answer)
+        span.set_attribute("app.guard.blocked", bool(violations))
+        span.set_attribute("app.guard.rules", [v.rule for v in violations])
+    return violations
 
 
 def parse_model_output(text: str) -> tuple[str, list[str]]:
@@ -56,24 +68,28 @@ def ask(body: AskRequest,
     with telemetry.tracer.start_as_current_span("ask") as span:
         span.set_attribute("app.tenant_id", tenant_id)
         span.set_attribute("app.employee_id", x_employee_id or "")
-        span.set_attribute("app.question", question)
+        capture_content(span, "app.question", question)
+        personal = hr.is_personal(question)
+        generation = knowledge.current_generation(tenant_id)
+        span.set_attribute("app.personal", personal)
+        span.set_attribute("app.kb_generation", generation)
 
-        cached = cache.get_exact(question)
-        if cached is not None:
-            span.set_attribute("app.origin", "exact_cache")
-            return {**cached, "origin": "exact_cache"}
+        if not personal:
+            cached = cache.get_exact(tenant_id, generation, question)
+            if cached is not None:
+                span.set_attribute("app.origin", "exact_cache")
+                return {**cached, "origin": "exact_cache"}
 
         embedding = llm.embed([question])[0]
-        semantic = cache.get_semantic(embedding)
-        if semantic is not None:
-            response, similarity = semantic
-            span.set_attribute("app.origin", "semantic_cache")
-            span.set_attribute("app.semantic_similarity", similarity)
-            return {**response, "origin": "semantic_cache"}
+        if not personal:
+            semantic = cache.get_semantic(tenant_id, generation, embedding)
+            if semantic is not None:
+                response, similarity = semantic
+                span.set_attribute("app.origin", "semantic_cache")
+                span.set_attribute("app.semantic_similarity", similarity)
+                return {**response, "origin": "semantic_cache"}
 
-        employee = None
-        if x_employee_id and hr.is_personal(question):
-            employee = hr.get_employee(tenant_id, x_employee_id)
+        employee = hr.get_employee(tenant_id, x_employee_id) if personal and x_employee_id else None
         chunks = retrieval.search(tenant_id, embedding)
         messages = build_messages(tenant_id, question, chunks, employee)
         text, usage = llm.chat(messages)
@@ -83,14 +99,18 @@ def ask(body: AskRequest,
         sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                    if doc_id in titles]
         response = {"answer": answer, "sources": sources}
+        blocked = bool(guard_output(answer))
+        if blocked:
+            response = {"answer": SAFE_ANSWER, "sources": []}
 
-        cache.put_exact(question, response)
-        cache.put_semantic(question, embedding, response)
+        if not personal and not blocked:
+            with telemetry.tracer.start_as_current_span("cache.write"):
+                cache.put_exact(tenant_id, generation, question, response)
+                cache.put_semantic(tenant_id, generation, question, embedding, response)
 
         span.set_attribute("app.origin", "model")
-        span.set_attribute("app.prompt", messages[1]["content"])
-        span.set_attribute("app.answer", answer)
-        span.set_attribute("app.total_tokens", usage.get("total_tokens", 0))
+        span.set_attribute("app.guard.blocked", blocked)
+        capture_content(span, "app.answer", response["answer"])
         return {**response, "origin": "model"}
 
 
@@ -107,6 +127,12 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
+    violations = content_policy.document_violations(body.title, body.content)
+    if violations:
+        raise HTTPException(status_code=422, detail={
+            "message": "documento recusado pela política de conteúdo da base de conhecimento",
+            "violations": [{"rule": v.rule, "reason": v.reason} for v in violations],
+        })
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
     return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
 

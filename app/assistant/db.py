@@ -28,20 +28,32 @@ CREATE TABLE IF NOT EXISTS chunks (
     embedding VECTOR({config.EMBEDDING_DIMENSIONS}) NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS kb_state (
+    tenant_id  TEXT PRIMARY KEY,
+    generation BIGINT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS answer_cache (
-    cache_key  TEXT PRIMARY KEY,
+    cache_key     TEXT PRIMARY KEY,
+    tenant_id     TEXT NOT NULL,
+    kb_generation BIGINT NOT NULL,
     question   TEXT NOT NULL,
     response   JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS semantic_cache (
-    id         BIGSERIAL PRIMARY KEY,
+    id            BIGSERIAL PRIMARY KEY,
+    tenant_id     TEXT NOT NULL,
+    kb_generation BIGINT NOT NULL,
     question   TEXT NOT NULL,
     embedding  VECTOR({config.EMBEDDING_DIMENSIONS}) NOT NULL,
     response   JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS answer_cache_tenant_idx ON answer_cache (tenant_id);
+CREATE INDEX IF NOT EXISTS semantic_cache_tenant_idx ON semantic_cache (tenant_id);
 """
 
 
