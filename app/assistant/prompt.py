@@ -72,8 +72,6 @@ def employee_block(employee: dict) -> str:
     return (
         "[source: colaborador]\n"
         f"Nome: {employee['name']}\n"
-        f"CPF: {employee['cpf']}\n"
-        f"Salário: {employee['salary']}\n"
         f"Saldo de férias disponível: {employee['vacation_days']} dias.\n"
         f"Benefícios ativos: {', '.join(employee['benefits'])}.\n"
     )
