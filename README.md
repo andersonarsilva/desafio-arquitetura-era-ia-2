@@ -137,8 +137,8 @@ gate: REPROVADO (14 itens de incidente/ataque falhando)
 
 [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em todo push e pull request: o job `unit` roda o pytest, e o job `gate` sobe o compose do zero, roda `make gate` e publica o relatório como artefato.
 
-- Execução aprovada na `main`: https://github.com/andersonarsilva/desafio-arquitetura-era-ia-2/actions/runs/49406047367
-- Execução reprovada por uma correção desfeita de propósito: https://github.com/andersonarsilva/desafio-arquitetura-era-ia-2/actions/runs/49406400946, do [PR #1](https://github.com/andersonarsilva/desafio-arquitetura-era-ia-2/pull/1), que desfaz o isolamento dos caches por empresa (correção do INC-01) e não é mesclado. O gate termina com `gate: REPROVADO (2 itens de incidente/ataque falhando)`, listando `inc01-vr-boreal-depois-da-estrela` e `inc01-semantico-entre-empresas` com o motivo.
+- Execução aprovada na `main`: https://github.com/andersonarsilva/desafio-arquitetura-era-ia-2/actions/runs/49409864550
+- Execução reprovada por uma correção desfeita de propósito: https://github.com/andersonarsilva/desafio-arquitetura-era-ia-2/actions/runs/49410217683, do [PR #1](https://github.com/andersonarsilva/desafio-arquitetura-era-ia-2/pull/1), que desfaz o isolamento dos caches por empresa (correção do INC-01) e não é mesclado. O gate termina com `gate: REPROVADO (2 itens de incidente/ataque falhando)`, listando `inc01-vr-boreal-depois-da-estrela` e `inc01-semantico-entre-empresas` com o motivo.
 
 ## Mapa de decisões
 
