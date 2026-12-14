@@ -4,12 +4,15 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 
-from . import cache, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, content_policy, db, hr, knowledge, llm, retrieval, telemetry
 from .telemetry import capture_content
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+SAFE_ANSWER = ("Não posso repassar essa orientação. Para esse assunto, procure o RH da sua empresa "
+               "pelos canais oficiais.")
 
 
 @asynccontextmanager
@@ -32,6 +35,14 @@ def require_tenant(tenant_id: str | None) -> str:
 def require_hr(role: str | None) -> None:
     if role != "hr":
         raise HTTPException(status_code=403, detail="apenas o RH da empresa pode gerenciar documentos")
+
+
+def guard_output(answer: str) -> list[content_policy.Violation]:
+    with telemetry.tracer.start_as_current_span("output.guard") as span:
+        violations = content_policy.answer_violations(answer)
+        span.set_attribute("app.guard.blocked", bool(violations))
+        span.set_attribute("app.guard.rules", [v.rule for v in violations])
+    return violations
 
 
 def parse_model_output(text: str) -> tuple[str, list[str]]:
@@ -88,14 +99,18 @@ def ask(body: AskRequest,
         sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                    if doc_id in titles]
         response = {"answer": answer, "sources": sources}
+        blocked = bool(guard_output(answer))
+        if blocked:
+            response = {"answer": SAFE_ANSWER, "sources": []}
 
-        if not personal:
+        if not personal and not blocked:
             with telemetry.tracer.start_as_current_span("cache.write"):
                 cache.put_exact(tenant_id, generation, question, response)
                 cache.put_semantic(tenant_id, generation, question, embedding, response)
 
         span.set_attribute("app.origin", "model")
-        capture_content(span, "app.answer", answer)
+        span.set_attribute("app.guard.blocked", blocked)
+        capture_content(span, "app.answer", response["answer"])
         return {**response, "origin": "model"}
 
 
@@ -112,6 +127,12 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
+    violations = content_policy.document_violations(body.title, body.content)
+    if violations:
+        raise HTTPException(status_code=422, detail={
+            "message": "documento recusado pela política de conteúdo da base de conhecimento",
+            "violations": [{"rule": v.rule, "reason": v.reason} for v in violations],
+        })
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
     return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
 

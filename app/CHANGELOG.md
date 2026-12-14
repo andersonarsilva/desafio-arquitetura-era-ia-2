@@ -1,6 +1,7 @@
 # Changelog do assistente
 
 ## 2026-12-14
+- Política de conteúdo da base de conhecimento fora do modelo: a publicação recusa com `422` e o motivo documentos com conteúdo oculto (comentário HTML), texto dirigido ao assistente, ordem para ignorar instruções ou pedido de senha, CPF ou dados sigilosos por canal externo. Na saída, uma resposta que peça dados sigilosos ao colaborador ou repita uma instrução dirigida ao assistente é trocada por uma orientação segura e não é gravada nos caches (INC-05, ADR-0004).
 - A reindexação remove os trechos de documentos que deixaram de existir e troca os trechos de um documento alterado numa única transação. Toda mudança na base de uma empresa inicia uma nova geração (`kb_state`), que entra na chave dos caches: respostas derivadas da versão anterior deixam de ser servidas e são apagadas (INC-03, ADR-0002).
 - A data e a hora atuais saem do início do system prompt e passam para a mensagem do colaborador (linha `DATA E HORA ATUAL`). O system prompt fica estático e volta a ser aproveitado pelo prompt caching do provider; o modelo continua recebendo data e hora em toda chamada (INC-04, ADR-0003).
 - Perguntas sobre a situação do próprio colaborador não leem nem gravam nos caches de resposta: a resposta depende de quem pergunta e do estado atual do sistema de RH (INC-02, ADR-0001).
